@@ -11,9 +11,9 @@ import SwiftSyntax
 public enum Adapter {
     public static let protocolVersion = 1
     public static let name = "swift"
-    public static let version = "0.1.0"
+    public static let version = "0.2.0"
     /// Raise whenever a change alters the hashes of unchanged code. `HashStabilityTests` fails when one does.
-    public static let rules = 1
+    public static let rules = 2
 
     public static func respond(to request: AdapterRequest) -> AdapterResponse {
         var files: [AdapterResponse.File] = []
@@ -75,8 +75,6 @@ struct Source {
 struct Batch {
     private let sources: [Source]
     private var drafts: [[UnitDraft]] = []
-    private var refused: [Refused] = []
-    private var refusedBy: [ObjectIdentifier: [Refused]] = [:]
     private var parts: [String: [(part: TypePart, file: Int)]] = [:]
     private let index: NameIndex
 
@@ -102,25 +100,11 @@ struct Batch {
             drafts.append([])
             for name in order {
                 let group = groups[name]!
-                if Self.areBranches(group) {
-                    drafts[file].append(UnitDraft(file: file, key: "\(source.path)#\(name)", declarations: group, kind: group[0].shape == .type ? .type : .function))
-                } else {
-                    let first = group[0]
-                    refused.append(Refused(file: file, name: name, base: first.base, parent: first.parent, parameters: group.map(\.parameters), line: source.line(first.node.positionAfterSkippingLeadingTrivia)))
-                }
+                drafts[file].append(UnitDraft(file: file, key: "\(source.path)#\(name)", declarations: group, kind: group[0].shape == .type ? .type : .function, isOverloaded: !Self.areBranches(group)))
             }
         }
-        index = NameIndex(units: drafts.flatMap { $0 }, refused: refused, types: types, hidden: hidden)
+        index = NameIndex(units: drafts.flatMap { $0 }, types: types, hidden: hidden)
         for unit in drafts.joined() { classify(unit) }
-        for name in refused {
-            if let unit = reporter(of: name) { refusedBy[ObjectIdentifier(unit), default: []].append(name) }
-        }
-    }
-
-    /// The unit whose unresolved list says these overloads are not units: their type, or else one beside them.
-    private func reporter(of name: Refused) -> UnitDraft? {
-        if let parent = name.parent, case .one(let type) = index.type([parent], from: nil, file: name.file) { return type }
-        return drafts[name.file].first { $0.first.parent == name.parent } ?? drafts[name.file].first
     }
 
     /// Whether every two of the declarations are in different `#if` branches, so that they are one declaration written twice.
@@ -159,7 +143,7 @@ struct Batch {
             if unit.first.shape == .type && unit.kind != .context {
                 trees += body(unit, members: members[ObjectIdentifier(unit)] ?? [])
             }
-            let tree = trees.count == 1 ? trees[0] : Tree("union", union(trees))
+            let tree = trees.count == 1 ? trees[0] : unit.isOverloaded ? Tree("overloads", sorted(trees)) : Tree("union", union(trees))
             interfaces[ObjectIdentifier(unit)] = tree
             return tree
         }
@@ -172,7 +156,7 @@ struct Batch {
             let inherited = (own + extended).flatMap(\.part.inherited).map { Normaliser().tree($0) }
             out.append(Tree("inherits", sorted(inherited)))
             out.append(Tree("extended", sorted(extended.flatMap(\.part.members))))
-            let visible = members.filter { unit.kind == .component ? $0.first.base == "init" : $0.first.access >= unit.first.access }
+            let visible = members.filter { unit.kind == .component ? $0.first.base == "init" : $0.access >= unit.first.access }
             // Each member's hash stands for its interface, so a type's own stays small however much it holds.
             out.append(Tree("members", sorted(visible.map { Tree("member", [Tree("name", text: String($0.first.name.dropFirst(unit.first.name.count))), Tree("hash", text: interface($0).hash)]) })))
             return out
@@ -195,7 +179,7 @@ struct Batch {
         let source = sources[file]
         let normaliser = Normaliser(omit: Set(unit.declarations.compactMap(\.ownName)).union(unit.declarations.flatMap(otherBindings)))
         let trees = unit.declarations.map { normaliser.tree($0.node) }
-        let content = trees.count == 1 ? trees[0] : Tree("branches", trees)
+        let content = trees.count == 1 ? trees[0] : Tree(unit.isOverloaded ? "overloads" : "branches", trees)
 
         let written = span(unit)
         let isType = unit.first.shape == .type
@@ -203,15 +187,11 @@ struct Batch {
         if isType { for member in drafts[file] where member !== unit && member.first.name.hasPrefix(unit.first.name + ".") { skip.formUnion(member.declarations.map(memberNode)) } }
         var finder = UseFinder(index: index, unit: unit, skip: skip, line: { source.line($0.positionAfterSkippingLeadingTrivia) })
         finder.run()
-        let refusals = (refusedBy[ObjectIdentifier(unit)] ?? []).map { name in
-            let place = name.file == file ? "" : " (\(sources[name.file].path):\(name.line))"
-            return SwiftUnit.Unresolved(kind: .calls, line: name.file == file ? name.line : source.line(written.start), name: name.name, reason: "overloads of \(name.base) differ only in types, so none is a unit\(place)")
-        }
         return SwiftUnit(
             key: unit.key, name: unit.first.name, owner: unit.owner?.key, kind: unit.kind, framework: unit.framework,
             startLine: source.line(written.start), endLine: source.line(written.end), docs: unit.declarations.lazy.compactMap { documentation($0.node.leadingTrivia) }.first ?? written.block.flatMap { documentation($0.leadingTrivia) },
-            contentHash: content.hash, interfaceHash: interface, fingerprint: content.fingerprint, signatureText: signature(unit.first),
-            edges: finder.edges, unresolved: finder.unresolved + refusals)
+            contentHash: content.hash, interfaceHash: interface, fingerprint: content.fingerprint, signatureText: unit.isOverloaded ? unit.declarations.map(signature).joined(separator: "\n") : signature(unit.first),
+            edges: finder.edges, unresolved: finder.unresolved)
     }
 
     /// The other names of `var a: Int { 1 }, b: Int { 2 }`, which are units of their own.

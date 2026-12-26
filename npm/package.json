@@ -1,6 +1,6 @@
 {
   "name": "@poetics/adapter-swift",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "The Swift adapter for Poetics, prebuilt for macOS and Linux.",
   "license": "MIT",
   "type": "module",

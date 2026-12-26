@@ -93,19 +93,53 @@ final class UnitTests: XCTestCase {
         XCTAssertEqual(units.keys.sorted(), ["S", "S.f()"])
     }
 
-    func testOverloadsThatDifferOnlyInTypesAreRefusedAndReported() {
-        let units = read("struct S {\n  func f(_ a: Int) {}\n  func f(_ a: String) {}\n  func f(b: Int) {}\n  func g() { f(1); f(b: 1) }\n}")
-        XCTAssertEqual(units.keys.sorted(), ["S", "S.f(b:)", "S.g()"])
-        XCTAssertEqual(units["S"]!.misses, ["calls S.f(_:): overloads of f differ only in types, so none is a unit"])
-        XCTAssertEqual(units["S.g()"]!.links, ["calls S.f(b:)"])
-        XCTAssertEqual(units["S.g()"]!.misses, ["calls f: overloads of f differ only in types"])
+    func testOverloadsThatDifferOnlyInTypesAreOneUnit() {
+        let text = "/// Draws.\nfunc f(_ a: Int) {}\nfunc f(_ a: String) {}\nfunc f(b: Int) {}"
+        let units = read(text)
+        XCTAssertEqual(units.keys.sorted(), ["f(_:)", "f(b:)"])
+        let f = units["f(_:)"]!
+        XCTAssertEqual([f.startLine, f.endLine], [2, 3])
+        XCTAssertEqual(f.docs, "Draws.")
+        XCTAssertEqual(f.signatureText, "func f(_ a: Int)\nfunc f(_ a: String)")
     }
 
-    func testRefusedOverloadsAwayFromTheirTypeAreReportedToo() {
-        let twice = "func f(_ a: Int) {}; func f(_ a: String) {}"
-        let units = read(["E.swift": "extension S { \(twice) }", "S.swift": "struct S {}", "V.swift": "extension View { \(twice); func g() {} }"])
-        XCTAssertEqual(units["S.swift#S"]!.misses, ["calls S.f(_:): overloads of f differ only in types, so none is a unit (E.swift:1)"])
-        XCTAssertEqual(units["V.swift#View.g()"]!.misses, ["calls View.f(_:): overloads of f differ only in types, so none is a unit"])
+    func testAnEditToAnyOverloadChangesTheUnit() {
+        let text = "func f(_ a: Int) {}\nfunc f(_ a: String) {}"
+        let before = read(text)["f(_:)"]!
+        let edited = read(text.replacingOccurrences(of: "String) {}", with: "String) { print(a) }"))["f(_:)"]!
+        XCTAssertNotEqual(edited.contentHash, before.contentHash)
+        XCTAssertEqual(edited.interfaceHash, before.interfaceHash)
+        XCTAssertNotEqual(read(text.replacingOccurrences(of: "String", with: "Double"))["f(_:)"]!.interfaceHash, before.interfaceHash)
+        XCTAssertNotEqual(read(text + "\nfunc f(_ a: Bool) {}")["f(_:)"]!.interfaceHash, before.interfaceHash)
+        // Callers do not care which is written first.
+        XCTAssertEqual(read("func f(_ a: String) {}\nfunc f(_ a: Int) {}")["f(_:)"]!.interfaceHash, before.interfaceHash)
+    }
+
+    func testOverloadedMembersBelongToTheirType() {
+        let units = read(["E.swift": "extension S { func f(_ a: Int) {}; func f(_ a: String) {} }", "S.swift": "struct S { init(_ a: Int) {}; init(_ a: String) {}; subscript(a: Int) -> Int { a }; subscript(a: String) -> Int { 0 } }"])
+        XCTAssertEqual(units.keys.sorted(), ["E.swift#S.f(_:)", "S.swift#S", "S.swift#S.init(_:)", "S.swift#S.subscript(_:)"])
+        XCTAssertEqual(units["E.swift#S.f(_:)"]!.owner, "S.swift#S")
+    }
+
+    func testExtensionsForDifferentElementsOverloadOneMember() {
+        let units = read("extension Array where Element == Int { var total: Int { 0 } }\nextension Array where Element == String { var total: Int { 1 } }")
+        XCTAssertEqual(units.keys.sorted(), ["Array.total"])
+    }
+
+    func testCallsToOverloadsAreLinked() {
+        let units = read("struct S {\n  func f(_ a: Int) {}\n  func f(_ a: String) { h(); f(b: 1) }\n  func f(b: Int) {}\n  func g() { f(1); f(b: 1) }\n}\nfunc h() {}")
+        XCTAssertEqual(units["S.g()"]!.links, ["calls S.f(_:)", "calls S.f(b:)"])
+        XCTAssertEqual(units["S.g()"]!.misses, [])
+        XCTAssertEqual(units["S.f(_:)"]!.links, ["calls S.f(b:)", "calls h()"])
+    }
+
+    func testTheResultOfOverloadsThatReturnDifferentTypesIsNotGuessed() {
+        let types = "struct A { func go() {} }\nstruct B { func go() {} }\n"
+        let differ = read(types + "func make(_ a: Int) -> A { A() }\nfunc make(_ a: String) -> B { B() }\nfunc use() { make(\"\").go() }")
+        XCTAssertEqual(differ["use()"]!.links, ["calls make(_:)"])
+        XCTAssertEqual(differ["use()"]!.misses, ["calls go: more than one unit is named go"])
+        let agree = read(types + "func make(_ a: Int) -> A { A() }\nfunc make(_ a: String) -> A { A() }\nfunc use() { make(\"\").go() }")
+        XCTAssertEqual(agree["use()"]!.links, ["calls A.go()", "calls make(_:)"])
     }
 
     func testExtensionsOfTypesWithShorthandNamesAreRead() {
