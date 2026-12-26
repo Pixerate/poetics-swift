@@ -26,6 +26,7 @@ struct UseFinder {
     }
 
     /// The type whose members can be used without a prefix here.
+    private func isOwn(_ node: Syntax) -> Bool { unit.declarations.contains { $0.node == node } }
     private var selfType: String? { unit.first.shape == .type ? unit.first.name : unit.first.parent }
     private var file: Int { unit.file }
 
@@ -55,7 +56,6 @@ struct UseFinder {
         switch found {
         case .one(let target): add(target, kind)
         case .several: miss(kind, name, "more than one unit is named \(name)", at: node)
-        case .refused: miss(kind, name, "overloads of \(name) differ only in types", at: node)
         case .none: break
         }
     }
@@ -101,7 +101,7 @@ struct UseFinder {
         case .inheritanceClause: return  // Recorded as conforms-to, with the extensions' own.
 
         case .functionDecl(let function):
-            if syntax != unit.first.node { declare(function.name.bareName) }
+            if !isOwn(syntax) { declare(function.name.bareName) }
             let before = (buildsView, generics)
             generics.formUnion(function.genericParameterClause?.parameters.map(\.name.bareName) ?? [])
             buildsView = buildsView || isViewBuilder(function.attributes, function.signature.returnClause?.type)
@@ -134,7 +134,7 @@ struct UseFinder {
             declare((parameter.secondName ?? parameter.firstName).bareName, parameter.ellipsis == nil ? TypeRef(parameter.type) : TypeRef(["Array"]))
         case .structDecl, .classDecl, .enumDecl, .actorDecl:
             // A private type inside the unit: its members are read as part of the unit.
-            if syntax != unit.first.node, let named = syntax.asProtocol(NamedDeclSyntax.self) { declare(named.name.bareName) }
+            if !isOwn(syntax), let named = syntax.asProtocol(NamedDeclSyntax.self) { declare(named.name.bareName) }
             scoped { $0.walkChildren(syntax) }
 
         case .variableDecl(let variable): walkVariable(variable)
@@ -171,7 +171,7 @@ struct UseFinder {
             scoped { $0.walk(binding.accessorBlock) }
             buildsView = before
             // A property of the type itself is looked up on the type, not as a local.
-            if Syntax(variable) == unit.first.node || variable.parent?.is(MemberBlockItemSyntax.self) == true { continue }
+            if isOwn(Syntax(variable)) || variable.parent?.is(MemberBlockItemSyntax.self) == true { continue }
             if let name = binding.pattern.as(IdentifierPatternSyntax.self)?.identifier.bareName {
                 declare(name, binding.typeAnnotation.map { TypeRef($0.type) } ?? binding.initializer.flatMap { typeOf($0.value) })
             } else {
@@ -359,7 +359,7 @@ struct UseFinder {
         switch index.type(type.path, from: selfType, file: file) {
         case .one(let unit): return unit.first.name
         case .none: return type.name
-        case .several, .refused: return nil
+        case .several: return nil
         }
     }
 
@@ -418,9 +418,14 @@ struct UseFinder {
         return nil
     }
 
-    /// The type a function returns or a property has. Generic results are not followed.
+    /// The type a function returns or a property has, when all its declarations agree.
     private func resultType(_ unit: UnitDraft) -> TypeRef? {
-        let declaration = unit.first
+        let types = Set(unit.declarations.map(resultType))
+        return types.count == 1 ? types.first! : nil
+    }
+
+    /// Generic results are not followed.
+    private func resultType(_ declaration: Declaration) -> TypeRef? {
         if let function = declaration.node.as(FunctionDeclSyntax.self) {
             guard let type = function.signature.returnClause.flatMap({ TypeRef($0.type) }), let first = type.path.first else { return nil }
             return function.genericParameterClause?.parameters.contains { $0.name.bareName == first } == true ? nil : type
