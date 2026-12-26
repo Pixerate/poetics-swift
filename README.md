@@ -19,6 +19,7 @@ Name it in your repository's `.poetics/config.json`:
 
 ```json
 {
+  "version": 1,
   "adapters": [
     { "name": "swift", "command": ["poetics-swift"], "include": ["**/*.swift"] }
   ],
@@ -46,7 +47,7 @@ In short:
   initialisers, subscripts, computed properties and types that are not
   `private` or `fileprivate`. Stored properties are part of their type.
 - **Names** are Swift's full names, such as `Canvas.draw(_:in:)`. Overloads
-  that differ only in types share a name, so they are reported, not guessed at.
+  that differ only in types share a name, so they are one unit.
 - **`#if` branches** that declare the same thing are one unit.
 - **Links** come from syntax alone. One is reported when only one unit can be
   meant; anything else is listed as unresolved, with the reason. Links through
