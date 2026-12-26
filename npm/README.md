@@ -5,7 +5,7 @@ records why each unit of code exists and changed. It holds ready-built
 programs, so you don't need Swift installed to use it.
 
 ```bash
-npm install --save-dev @poetics/adapter-swift
+npm install --save-optional @poetics/adapter-swift
 ```
 
 Then name it in `.poetics/config.json`:

@@ -11,7 +11,7 @@ You don't run it yourself. Poetics runs it, as described in
 ## Install
 
 ```bash
-npm install --save-dev @poetics/adapter-swift
+npm install --save-optional @poetics/adapter-swift
 ```
 
 It holds ready-built programs for macOS and Linux, so you don't need Swift.
