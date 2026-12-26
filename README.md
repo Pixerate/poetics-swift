@@ -10,7 +10,7 @@ You don't run it yourself. Poetics runs it, as described in
 
 ## Install
 
-There are no prebuilt binaries yet. Build it with Swift 6.1 or later, on macOS
+There are no prebuilt binaries yet. Build it with Swift 6 (tested with 6.4), on macOS
 or Linux:
 
 ```bash

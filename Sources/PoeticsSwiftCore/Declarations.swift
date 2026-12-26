@@ -146,7 +146,9 @@ struct DeclarationScanner {
         }
 
         if let ext = node.as(ExtensionDeclSyntax.self) {
-            guard let path = typePath(ext.extendedType) else { return }
+            // `extension [Int]` extends Array, and `extension Int?` extends Optional.
+            guard let extended = TypeRef(ext.extendedType) else { return }
+            let path = extended.isOptional ? ["Optional"] : extended.path
             let name = path.joined(separator: ".")
             let access = Access(ext.modifiers) ?? .internal
             found.parts.append(TypePart(name: name, inherited: inherited(ext.inheritanceClause), isExtension: true))

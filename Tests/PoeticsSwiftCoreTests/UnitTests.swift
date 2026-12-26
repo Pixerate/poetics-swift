@@ -101,6 +101,17 @@ final class UnitTests: XCTestCase {
         XCTAssertEqual(units["S.g()"]!.misses, ["calls f: overloads of f differ only in types"])
     }
 
+    func testRefusedOverloadsAwayFromTheirTypeAreReportedToo() {
+        let twice = "func f(_ a: Int) {}; func f(_ a: String) {}"
+        let units = read(["E.swift": "extension S { \(twice) }", "S.swift": "struct S {}", "V.swift": "extension View { \(twice); func g() {} }"])
+        XCTAssertEqual(units["S.swift#S"]!.misses, ["calls S.f(_:): overloads of f differ only in types, so none is a unit (E.swift:1)"])
+        XCTAssertEqual(units["V.swift#View.g()"]!.misses, ["calls View.f(_:): overloads of f differ only in types, so none is a unit"])
+    }
+
+    func testExtensionsOfTypesWithShorthandNamesAreRead() {
+        XCTAssertEqual(read("extension [Int] { var total: Int { 0 } }\nextension [String: Int] { func a() {} }\nextension Int? { func b() {} }").keys.sorted(), ["Array.total", "Dictionary.a()", "Optional.b()"])
+    }
+
     func testLinesDocsAndSignatures() {
         let units = read("""
         import Foundation

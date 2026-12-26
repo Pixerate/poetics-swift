@@ -71,6 +71,7 @@ struct Batch {
     private let sources: [Source]
     private var drafts: [[UnitDraft]] = []
     private var refused: [Refused] = []
+    private var refusedBy: [ObjectIdentifier: [Refused]] = [:]
     private var parts: [String: [(part: TypePart, file: Int)]] = [:]
     private let index: NameIndex
 
@@ -100,12 +101,21 @@ struct Batch {
                     drafts[file].append(UnitDraft(file: file, key: "\(source.path)#\(name)", declarations: group, kind: group[0].shape == .type ? .type : .function))
                 } else {
                     let first = group[0]
-                    refused.append(Refused(file: file, name: name, base: first.base, parent: first.parent, line: source.line(first.node.positionAfterSkippingLeadingTrivia)))
+                    refused.append(Refused(file: file, name: name, base: first.base, parent: first.parent, parameters: group.map(\.parameters), line: source.line(first.node.positionAfterSkippingLeadingTrivia)))
                 }
             }
         }
         index = NameIndex(units: drafts.flatMap { $0 }, refused: refused, types: types, hidden: hidden)
         for unit in drafts.joined() { classify(unit) }
+        for name in refused {
+            if let unit = reporter(of: name) { refusedBy[ObjectIdentifier(unit), default: []].append(name) }
+        }
+    }
+
+    /// The unit whose unresolved list says these overloads are not units: their type, or else one beside them.
+    private func reporter(of name: Refused) -> UnitDraft? {
+        if let parent = name.parent, case .one(let type) = index.type([parent], from: nil, file: name.file) { return type }
+        return drafts[name.file].first { $0.first.parent == name.parent } ?? drafts[name.file].first
     }
 
     /// Whether every two of the declarations are in different `#if` branches, so that they are one declaration written twice.
@@ -188,17 +198,15 @@ struct Batch {
         if isType { for member in drafts[file] where member !== unit && member.first.name.hasPrefix(unit.first.name + ".") { skip.formUnion(member.declarations.map(memberNode)) } }
         var finder = UseFinder(index: index, unit: unit, skip: skip, line: { source.line($0.positionAfterSkippingLeadingTrivia) })
         finder.run()
-        var unresolved = finder.unresolved
-        if isType {
-            for name in refused where name.parent == unit.first.name && name.file == file {
-                unresolved.append(.init(kind: .calls, line: name.line, name: name.name, reason: "overloads of \(name.base) differ only in types, so none is a unit"))
-            }
+        let refusals = (refusedBy[ObjectIdentifier(unit)] ?? []).map { name in
+            let place = name.file == file ? "" : " (\(sources[name.file].path):\(name.line))"
+            return SwiftUnit.Unresolved(kind: .calls, line: name.file == file ? name.line : source.line(written.start), name: name.name, reason: "overloads of \(name.base) differ only in types, so none is a unit\(place)")
         }
         return SwiftUnit(
             key: unit.key, name: unit.first.name, owner: unit.owner?.key, kind: unit.kind, framework: unit.framework,
             startLine: source.line(written.start), endLine: source.line(written.end), docs: unit.declarations.lazy.compactMap { documentation($0.node.leadingTrivia) }.first ?? written.block.flatMap { documentation($0.leadingTrivia) },
             contentHash: content.hash, interfaceHash: interface, fingerprint: content.fingerprint, signatureText: signature(unit.first),
-            edges: finder.edges, unresolved: unresolved)
+            edges: finder.edges, unresolved: finder.unresolved + refusals)
     }
 
     /// The other names of `var a: Int { 1 }, b: Int { 2 }`, which are units of their own.

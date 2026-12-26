@@ -92,8 +92,8 @@ final class HashTests: XCTestCase {
     /// Hashes are stored in people's repositories. If this fails and the change is meant, raise `Adapter.rules` with it.
     func testHashesStayTheSameBetweenVersions() {
         let unit = one("struct Brush {\n  var width: Double\n  func area(of n: Int = 1) throws -> Double { width * Double(n) }\n}\n", "Brush")
-        XCTAssertEqual(unit.contentHash, "PINNED_CONTENT")
-        XCTAssertEqual(unit.interfaceHash, "PINNED_INTERFACE")
+        XCTAssertEqual(unit.contentHash, "b3:bed3d0bec87ab4ece2b30f7f9eea2c4b88cf21512d386f3f02cb1f2ec54637e9")
+        XCTAssertEqual(unit.interfaceHash, "b3:4acabbf70c81da17f12d12ccbb0d37076d8b042e638f887715b6a94e5f9ce13b")
         XCTAssertEqual(Adapter.rules, 1)
     }
 }

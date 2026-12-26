@@ -63,6 +63,7 @@ struct Refused {
     var name: String
     var base: String
     var parent: String?
+    var parameters: [[Parameter]?]
     var line: Int
 }
 
@@ -80,8 +81,9 @@ struct NameIndex {
     /// Functions and properties under `parent.base`, or `base` at the top level.
     private var functions: [String: [UnitDraft]] = [:]
     private var members: [String: [UnitDraft]] = [:]
-    private var refused: Set<String> = []
-    private var refusedMembers: Set<String> = []
+    /// The parameters of refused overloads, by the same names.
+    private var refused: [String: [[Parameter]?]] = [:]
+    private var refusedMembers: [String: [[Parameter]?]] = [:]
     let types: [String: TypeInfo]
     let hidden: [Set<String>]
 
@@ -95,8 +97,8 @@ struct NameIndex {
             if unit.first.parent != nil { members[unit.first.base, default: []].append(unit) }
         }
         for name in refused {
-            self.refused.insert(Self.path(name.parent, name.base))
-            if name.parent != nil { refusedMembers.insert(name.base) }
+            self.refused[Self.path(name.parent, name.base), default: []] += name.parameters
+            if name.parent != nil { refusedMembers[name.base, default: []] += name.parameters }
         }
     }
 
@@ -119,21 +121,21 @@ struct NameIndex {
     func function(_ parent: String?, _ base: String, arguments: Arguments?, file: Int) -> Found {
         let path = Self.path(parent, base)
         let named = functions[path, default: []]
-        let fitting = named.filter { unit in
-            guard let arguments else { return true }
-            guard let parameters = unit.first.parameters else { return true }
+        func fits(_ parameters: [Parameter]?) -> Bool {
+            guard let arguments, let parameters else { return true }
             return arguments.fit(parameters)
         }
+        let fitting = named.filter { fits($0.first.parameters) }
         // A property that holds a closure can be called too, but a function with the name comes first.
         let callable = arguments == nil ? fitting : fitting.filter { $0.first.shape == .function }
-        if refused.contains(path) { return .refused }
+        if refused[path]?.contains(where: fits) == true { return .refused }
         return Self.pick(callable.isEmpty ? fitting : callable, file: file)
     }
 
     /// Whether a member call on a value of unknown type could mean a unit here, and if so why it is not resolved.
     func unknownMember(_ base: String, arguments: Arguments) -> String? {
         let fitting = members[base, default: []].filter { $0.first.parameters.map(arguments.fit) ?? false }
-        if fitting.count > 1 || refusedMembers.contains(base) { return "more than one unit is named \(base)" }
+        if fitting.count > 1 || refusedMembers[base]?.contains(where: { $0.map(arguments.fit) ?? false }) == true { return "more than one unit is named \(base)" }
         return fitting.isEmpty ? nil : "called on a value whose type is not known"
     }
 
