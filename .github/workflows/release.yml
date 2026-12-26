@@ -44,7 +44,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: darwin, os: macos-latest, container: "", flags: "--arch arm64 --arch x86_64" }
+          - { name: darwin, os: xcode-27, container: "", flags: "--arch arm64 --arch x86_64" }
           # RHEL 9 has the oldest glibc Swift 6.4 is published for, and a program runs on that one and newer.
           - { name: linux-x64, os: ubuntu-latest, container: "swift:6.4-rhel-ubi9", flags: "--static-swift-stdlib" }
           - { name: linux-arm64, os: ubuntu-24.04-arm, container: "swift:6.4-rhel-ubi9", flags: "--static-swift-stdlib" }
@@ -100,6 +100,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # macos-latest is older than the macOS the program is built on, so this checks it still runs there.
         os: [macos-latest, ubuntu-22.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
