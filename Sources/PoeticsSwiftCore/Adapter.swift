@@ -1,4 +1,9 @@
+// Foundation's essentials only, where they come apart: the whole of it carries Unicode tables larger than the adapter.
+#if canImport(FoundationEssentials)
+import FoundationEssentials
+#else
 import Foundation
+#endif
 import SwiftParser
 import SwiftSyntax
 
@@ -30,7 +35,7 @@ public enum Adapter {
 
     private static func read(_ path: String, root: String) throws -> String {
         guard let data = FileManager.default.contents(atPath: root + "/" + path) else { throw Unreadable("the file could not be read") }
-        guard let text = String(data: data, encoding: .utf8) else { throw Unreadable("the file is not valid UTF-8") }
+        guard let text = String(bytes: data, encoding: .utf8) else { throw Unreadable("the file is not valid UTF-8") }
         return text
     }
 }
@@ -253,7 +258,7 @@ struct Batch {
         let start = node.positionAfterSkippingLeadingTrivia
         let bytes = node.syntaxTextBytes
         let text = String(decoding: bytes[(start.utf8Offset - node.position.utf8Offset)..<(end.utf8Offset - node.position.utf8Offset)], as: UTF8.self)
-        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.trimmed
     }
 
     /// The doc comment directly above a declaration, without its comment marks.
@@ -261,18 +266,26 @@ struct Batch {
         var lines: [String] = []
         for piece in trivia {
             switch piece {
-            case .docLineComment(let text): lines.append(String(text.dropFirst(3)).trimmingCharacters(in: .whitespaces))
+            case .docLineComment(let text): lines.append(String(text.dropFirst(3)).trimmed)
             case .docBlockComment(let text):
                 lines = text.dropFirst(3).dropLast(2).split(separator: "\n", omittingEmptySubsequences: false).map {
-                    let line = $0.trimmingCharacters(in: .whitespaces)
-                    return line.hasPrefix("*") ? line.dropFirst().trimmingCharacters(in: .whitespaces) : line
+                    let line = $0.trimmed
+                    return line.hasPrefix("*") ? line.dropFirst().trimmed : line
                 }
             // A blank line ends a doc comment that belongs to nothing.
             case .newlines(let count) where count > 1: lines = []
             default: break
             }
         }
-        let text = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = lines.joined(separator: "\n").trimmed
         return text.isEmpty ? nil : text
+    }
+}
+
+extension StringProtocol {
+    /// Without whitespace and line breaks at either end.
+    var trimmed: String {
+        guard let first = firstIndex(where: { !$0.isWhitespace }), let last = lastIndex(where: { !$0.isWhitespace }) else { return "" }
+        return String(self[first...last])
     }
 }
