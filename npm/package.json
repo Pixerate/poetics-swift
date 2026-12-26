@@ -1,0 +1,29 @@
+{
+  "name": "@poetics/adapter-swift",
+  "version": "0.1.0",
+  "description": "The Swift adapter for Poetics, prebuilt for macOS and Linux.",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Pixerate/poetics-swift.git",
+    "directory": "npm"
+  },
+  "bin": {
+    "poetics-swift": "bin/poetics-swift.js"
+  },
+  "files": [
+    "bin",
+    "native"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "os": [
+    "darwin",
+    "linux"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
+}

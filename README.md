@@ -10,15 +10,12 @@ You don't run it yourself. Poetics runs it, as described in
 
 ## Install
 
-There are no prebuilt binaries yet. Build it with Swift 6 (tested with 6.4), on macOS
-or Linux:
-
 ```bash
-swift build -c release
+npm install --save-dev @poetics/adapter-swift
 ```
 
-Put `.build/release/poetics-swift` on your `PATH`, then name it in your
-repository's `.poetics/config.json`:
+It holds ready-built programs for macOS and Linux, so you don't need Swift.
+Name it in your repository's `.poetics/config.json`:
 
 ```json
 {
@@ -28,6 +25,16 @@ repository's `.poetics/config.json`:
   "include": ["Sources/**/*.swift"]
 }
 ```
+
+### Build it yourself
+
+With Swift 6 (tested with 6.4), run:
+
+```bash
+swift build -c release
+```
+
+Then put `.build/release/poetics-swift` on your `PATH`.
 
 ## What it reads
 

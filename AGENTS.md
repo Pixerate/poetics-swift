@@ -9,7 +9,10 @@ a unit is in Swift is ADR 0026. Change those first if the behaviour should diffe
 ```bash
 swift build -c release   # the first build compiles swift-syntax: several minutes
 swift test
+node --test npm/test/*.test.js   # the npm package's launcher
 ```
+
+Releases are described in [`RELEASING.md`](RELEASING.md).
 
 The identity gate checks that records survive renames, moves, splits and merges
 in real projects. Run it in a Poetics checkout with this build on your `PATH`,
@@ -33,6 +36,8 @@ pnpm gate --only alamofire
 | `Uses.swift` | Links from one unit to others |
 | `Adapter.swift` | A batch from request to response |
 
+`npm/` is the npm package: a launcher that runs the program built for the machine.
+
 ## Rules
 
 - Every change ships with tests. A bug fix has one that fails without it.
@@ -44,4 +49,6 @@ pnpm gate --only alamofire
 - Never guess a link. If more than one unit could be meant, report it as unresolved.
 - Resolve names through `NameIndex`, never by scanning the units: a scan for each
   name took 10 seconds on a 367-file app.
+- Import `FoundationEssentials`, not all of Foundation, where the two come apart. The rest
+  carries Unicode tables that would more than double the Linux programs.
 - Commits follow [Conventional Commits](https://www.conventionalcommits.org/).

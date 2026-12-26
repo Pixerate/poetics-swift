@@ -1,0 +1,157 @@
+name: Release
+
+# Every push to main releases the version in npm/package.json, unless it is out already. A pull request
+# that touches the packaging builds and tries the package without releasing it.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths: [npm/**, scripts/**, Package.*, .github/workflows/release.yml]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      build: ${{ steps.plan.outputs.build }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(jq -r .version npm/package.json)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          status=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/tags/v$version")
+          if [ "$status" = 200 ] && [ "$GITHUB_EVENT_NAME" != pull_request ]; then build=false; else build=true; fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "v$version: release lookup $status, build $build"
+
+  build:
+    name: Build (${{ matrix.name }})
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: darwin, os: macos-latest, container: "", flags: "--arch arm64 --arch x86_64" }
+          # RHEL 9 has the oldest glibc Swift 6.4 is published for, and a program runs on that one and newer.
+          - { name: linux-x64, os: ubuntu-latest, container: "swift:6.4-rhel-ubi9", flags: "--static-swift-stdlib" }
+          - { name: linux-arm64, os: ubuntu-24.04-arm, container: "swift:6.4-rhel-ubi9", flags: "--static-swift-stdlib" }
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - run: swift build -c release --product poetics-swift ${{ matrix.flags }}
+      - name: Strip debug symbols
+        run: |
+          mkdir -p native
+          cp "$(swift build -c release ${{ matrix.flags }} --show-bin-path)/poetics-swift" native/
+          strip native/poetics-swift
+          # Stripping breaks the signature, and Apple silicon runs nothing unsigned.
+          if [ "$(uname)" = Darwin ]; then codesign --force --sign - native/poetics-swift; lipo -archs native/poetics-swift; fi
+          ls -l native
+          native/poetics-swift --version
+      - uses: actions/upload-artifact@v7
+        with:
+          name: native-${{ matrix.name }}
+          path: native/poetics-swift
+          if-no-files-found: error
+          retention-days: 7
+
+  pack:
+    name: Pack
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v8
+        with: { path: artifacts }
+      - run: |
+          for name in darwin linux-x64 linux-arm64; do
+            # Artifacts lose the executable bit.
+            install -D -m 755 "artifacts/native-$name/poetics-swift" "npm/native/$name/poetics-swift"
+          done
+          cp LICENSE npm/
+          npm pack ./npm
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: "*.tgz"
+          if-no-files-found: error
+          retention-days: 7
+
+  try:
+    name: Try (${{ matrix.os }})
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-22.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - uses: actions/download-artifact@v8
+        with: { name: package }
+      - run: scripts/smoke.sh *.tgz
+
+  release:
+    name: GitHub release
+    needs: [plan, try]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: package }
+      - run: gh release create "v$VERSION" *.tgz --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+
+  publish:
+    name: Publish to npm
+    needs: [plan, release]
+    # Also runs when the release was already there, so a publish that failed is tried again.
+    if: ${{ !cancelled() && !failure() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Publish the released package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          package=@poetics/adapter-swift
+          lookup() { curl -s -o /dev/null -w '%{http_code}' "https://registry.npmjs.org/$1"; }
+          if [ "$(lookup "$package/$VERSION")" = 200 ]; then echo "$package@$VERSION is on npm already."; exit 0; fi
+          if [ "$(lookup "$package")" = 404 ]; then
+            # npm only lets CI publish a package that exists.
+            echo "::warning::$package is not on npm yet. Publish the first version by hand, as RELEASING.md says."
+            exit 0
+          fi
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --pattern '*.tgz'
+          npm publish ./*.tgz --access public
