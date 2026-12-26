@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, container: "" }
+          - { os: ubuntu-latest, container: "swift:6.4-noble" }
+    name: Test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v5
+        with:
+          path: .build
+          key: ${{ runner.os }}-${{ matrix.container }}-${{ hashFiles('Package.resolved', 'Package.swift') }}
+      - run: swift --version
+      - run: swift test
+      - name: Answer a request
+        run: echo '{"protocol":1,"root":"/","files":[{"path":"A.swift","text":"func a() {}"}]}' | swift run poetics-swift | grep -q '"key":"A.swift#a()"'

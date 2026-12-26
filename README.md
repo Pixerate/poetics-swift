@@ -1,3 +1,50 @@
 # poetics-swift
 
-The Swift adapter for [Poetics](https://github.com/Pixerate/poetics). It is being rebuilt; see the open pull request.
+The Swift adapter for [Poetics](https://github.com/Pixerate/poetics), which
+records why each unit of code exists and changed. This program reads Swift
+files and reports their units: functions, types, SwiftUI views and environment
+values, with their hashes and the links between them.
+
+You don't run it yourself. Poetics runs it, as described in
+[Adapters for other languages](https://github.com/Pixerate/poetics/blob/main/docs/getting-started.md#adapters-for-other-languages).
+
+## Install
+
+There are no prebuilt binaries yet. Build it with Swift 6 (tested with 6.4), on macOS
+or Linux:
+
+```bash
+swift build -c release
+```
+
+Put `.build/release/poetics-swift` on your `PATH`, then name it in your
+repository's `.poetics/config.json`:
+
+```json
+{
+  "adapters": [
+    { "name": "swift", "command": ["poetics-swift"], "include": ["**/*.swift"] }
+  ],
+  "include": ["Sources/**/*.swift"]
+}
+```
+
+## What it reads
+
+The rules are Poetics'
+[ADR 0026](https://github.com/Pixerate/poetics/blob/main/docs/decisions/0026-swift-units.md).
+In short:
+
+- **Units** are the declarations other files can use: functions, methods,
+  initialisers, subscripts, computed properties and types that are not
+  `private` or `fileprivate`. Stored properties are part of their type.
+- **Names** are Swift's full names, such as `Canvas.draw(_:in:)`. Overloads
+  that differ only in types share a name, so they are reported, not guessed at.
+- **`#if` branches** that declare the same thing are one unit.
+- **Links** come from syntax alone. One is reported when only one unit can be
+  meant; anything else is listed as unresolved, with the reason. Links through
+  a build index are not implemented.
+
+## Licence
+
+MIT
