@@ -45,7 +45,8 @@ In short:
 
 - **Units** are the declarations other files can use: functions, methods,
   initialisers, subscripts, computed properties and types that are not
-  `private` or `fileprivate`. Stored properties are part of their type.
+  `private` or `fileprivate`. Stored properties are part of their type,
+  and so is the `body` of a SwiftUI view, app or modifier.
 - **Names** are Swift's full names, such as `Canvas.draw(_:in:)`. Overloads
   that differ only in types share a name, so they are one unit.
 - **`#if` branches** that declare the same thing are one unit.

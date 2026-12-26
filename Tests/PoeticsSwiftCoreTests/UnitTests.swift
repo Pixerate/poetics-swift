@@ -121,6 +121,29 @@ final class UnitTests: XCTestCase {
         XCTAssertEqual(units["E.swift#S.f(_:)"]!.owner, "S.swift#S")
     }
 
+    func testTheBodyOfAViewIsPartOfTheView() {
+        let text = "struct Row: View { var body: some View { Text(\"a\") }; var height: Int { 1 } }\nstruct List: View { var body: some View { Row() } }"
+        let units = read(text)
+        XCTAssertEqual(units.keys.sorted(), ["List", "Row", "Row.height"])
+        XCTAssertEqual(units["List"]!.links, ["renders Row"])
+        let edited = read(text.replacingOccurrences(of: "\"a\"", with: "\"b\""))
+        XCTAssertNotEqual(edited["Row"]!.contentHash, units["Row"]!.contentHash)
+        XCTAssertEqual(edited["Row"]!.interfaceHash, units["Row"]!.interfaceHash)
+    }
+
+    func testTheBodyOfAnAppOrModifierIsPartOfItToo() {
+        XCTAssertEqual(read("@main struct Main: App { var body: some Scene { WindowGroup {} } }\nstruct Card: ViewModifier { func body(content: Content) -> some View { content } }").keys.sorted(), ["Card", "Main"])
+        XCTAssertEqual(read("struct Row { var body: some View { Text(\"\") } }\nextension Row: View {}").keys.sorted(), ["Row"])
+    }
+
+    func testABodyTheTypeDoesNotCoverIsAUnit() {
+        // The type's hash covers its own declaration, not its extensions.
+        XCTAssertEqual(read("struct Row {}\nextension Row: View { var body: some View { Text(\"\") } }").keys.sorted(), ["Row", "Row.body"])
+        XCTAssertEqual(read("struct Mail { var body: String { \"\" } }").keys.sorted(), ["Mail", "Mail.body"])
+        // Read alone, this file does not say that Row is a view.
+        XCTAssertEqual(read(["A.swift": "struct Row { var body: some View { Text(\"\") } }", "B.swift": "extension Row: View {}"]).keys.sorted(), ["A.swift#Row", "A.swift#Row.body"])
+    }
+
     func testExtensionsForDifferentElementsOverloadOneMember() {
         let units = read("extension Array where Element == Int { var total: Int { 0 } }\nextension Array where Element == String { var total: Int { 1 } }")
         XCTAssertEqual(units.keys.sorted(), ["Array.total"])
