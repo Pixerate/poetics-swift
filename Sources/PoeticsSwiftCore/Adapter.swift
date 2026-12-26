@@ -11,9 +11,9 @@ import SwiftSyntax
 public enum Adapter {
     public static let protocolVersion = 1
     public static let name = "swift"
-    public static let version = "0.2.0"
+    public static let version = "0.3.0"
     /// Raise whenever a change alters the hashes of unchanged code. `HashStabilityTests` fails when one does.
-    public static let rules = 2
+    public static let rules = 3
 
     public static func respond(to request: AdapterRequest) -> AdapterResponse {
         var files: [AdapterResponse.File] = []
@@ -93,7 +93,8 @@ struct Batch {
             }
             var order: [String] = []
             var groups: [String: [Declaration]] = [:]
-            for declaration in found.declarations {
+            let views = Self.typesWithBodies(found.parts)
+            for declaration in found.declarations where !(declaration.base == "body" && !declaration.inExtension && views.contains(declaration.parent ?? "")) {
                 if groups[declaration.name] == nil { order.append(declaration.name) }
                 groups[declaration.name, default: []].append(declaration)
             }
@@ -105,6 +106,17 @@ struct Batch {
         }
         index = NameIndex(units: drafts.flatMap { $0 }, types: types, hidden: hidden)
         for unit in drafts.joined() { classify(unit) }
+    }
+
+    /// What SwiftUI asks for a `body`, which it alone calls.
+    private static let bodied: Set<String> = [
+        "View", "ViewModifier", "App", "Scene", "Commands", "ToolbarContent", "CustomizableToolbarContent", "Widget", "WidgetBundle",
+    ]
+
+    /// Types whose `body` is what they are, so it is part of them and not a unit. Decided from one file, as units must be the
+    /// same when Poetics reads that file alone.
+    private static func typesWithBodies(_ parts: [TypePart]) -> Set<String> {
+        Set(parts.filter { $0.inherited.flatMap(conformances).contains { bodied.contains($0.last ?? "") } }.map(\.name))
     }
 
     /// Whether every two of the declarations are in different `#if` branches, so that they are one declaration written twice.
